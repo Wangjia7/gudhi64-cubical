@@ -1,0 +1,110 @@
+--- a/src/Bitmap_cubical_complex/include/gudhi/Bitmap_cubical_complex_base.h
++++ b/src/Bitmap_cubical_complex/include/gudhi/Bitmap_cubical_complex_base.h
+@@ -1,3 +1,4 @@
++#include <stdexcept>
+ /*    This file is part of the Gudhi Library - https://gudhi.inria.fr/ - which is released under MIT.
+  *    See file LICENSE or go to https://gudhi.inria.fr/licensing/ for full license details.
+  *    Author(s):       Pawel Dlotko
+@@ -555,19 +556,27 @@
+ 
+  protected:
+   std::vector<unsigned> sizes;
+-  std::vector<unsigned> multipliers;
++  std::vector<std::size_t> multipliers;
+   std::vector<T> data;
+ 
+   template <class F> void for_each_vertex_rec(F&&f, std::size_t base, int dim);
+   void propagate_from_vertices_rec(int special_dim, int current_dim, std::size_t base);
+ 
++  static std::size_t checked_size_product(std::size_t count, std::size_t factor) {
++    static_assert(sizeof(std::size_t) >= 8, "index64 requires a 64-bit platform");
++    if (factor != 0 && count > std::vector<T>().max_size() / factor)
++      throw std::length_error("Cubical complex exceeds container size limit");
++    return count * factor;
++  }
++
+   void set_up_containers(const std::vector<unsigned>& sizes, bool is_pos_inf) {
+     // The fact that multipliers[0]=1 is relied on by optimizations in other functions
+-    unsigned multiplier = 1;
++    std::size_t multiplier = 1;
+     for (std::size_t i = 0; i != sizes.size(); ++i) {
+       this->sizes.push_back(sizes[i]);
+       this->multipliers.push_back(multiplier);
+-      multiplier *= 2 * sizes[i] + 1;
++      const std::size_t factor = 2 * static_cast<std::size_t>(sizes[i]) + 1;
++      multiplier = this->checked_size_product(multiplier, factor);
+     }
+     if(is_pos_inf)
+       this->data = std::vector<T>(multiplier, std::numeric_limits<T>::infinity());
+--- a/src/Bitmap_cubical_complex/include/gudhi/Bitmap_cubical_complex_periodic_boundary_conditions_base.h
++++ b/src/Bitmap_cubical_complex/include/gudhi/Bitmap_cubical_complex_periodic_boundary_conditions_base.h
+@@ -273,16 +273,14 @@
+ 
+   void set_up_containers(const std::vector<unsigned>& sizes, bool is_pos_inf) {
+     // The fact that multipliers[0]=1 is relied on by optimizations in other functions
+-    unsigned multiplier = 1;
++    std::size_t multiplier = 1;
+     for (std::size_t i = 0; i != sizes.size(); ++i) {
+       this->sizes.push_back(sizes[i]);
+       this->multipliers.push_back(multiplier);
+ 
+-      if (directions_in_which_periodic_b_cond_are_to_be_imposed[i]) {
+-        multiplier *= 2 * sizes[i];
+-      } else {
+-        multiplier *= 2 * sizes[i] + 1;
+-      }
++      const std::size_t factor = 2 * static_cast<std::size_t>(sizes[i]) +
++          (directions_in_which_periodic_b_cond_are_to_be_imposed[i] ? 0 : 1);
++      multiplier = this->checked_size_product(multiplier, factor);
+     }
+     // std::reverse( this->sizes.begin() , this->sizes.end() );
+     if (is_pos_inf)
+--- a/src/Bitmap_cubical_complex/include/gudhi/Bitmap_cubical_complex.h
++++ b/src/Bitmap_cubical_complex/include/gudhi/Bitmap_cubical_complex.h
+@@ -403,7 +403,7 @@
+   std::clog << "void Bitmap_cubical_complex<T>::initialize_elements_ordered_according_to_filtration() \n";
+ #endif
+   this->sorted_cells.resize(this->data.size());
+-  std::iota(std::begin(sorted_cells), std::end(sorted_cells), 0);
++  std::iota(std::begin(sorted_cells), std::end(sorted_cells), std::size_t{0});
+ #ifdef GUDHI_USE_TBB
+   tbb::parallel_sort(sorted_cells.begin(), sorted_cells.end(),
+                      is_before_in_filtration<T>(this));
+--- a/src/python/gudhi/cubical_complex.pyx
++++ b/src/python/gudhi/cubical_complex.pyx
+@@ -11,6 +11,7 @@
+ 
+ from __future__ import print_function
+ from cython cimport numeric
++from libc.stddef cimport size_t
+ from libcpp.vector cimport vector
+ from libcpp.utility cimport pair
+ from libcpp cimport bool
+@@ -32,7 +33,7 @@
+     cdef cppclass Bitmap_cubical_complex_interface "Gudhi::Cubical_complex::Cubical_complex_interface":
+         Bitmap_cubical_complex_interface(vector[unsigned] dimensions, vector[double] cells, bool input_top_cells) nogil except +
+         Bitmap_cubical_complex_interface(const char* perseus_file) nogil except +
+-        int num_simplices() nogil
++        size_t num_simplices() nogil
+         int dimension() nogil
+         vector[unsigned] shape() nogil
+         vector[double] data
+--- a/src/python/gudhi/periodic_cubical_complex.pyx
++++ b/src/python/gudhi/periodic_cubical_complex.pyx
+@@ -9,6 +9,7 @@
+ 
+ from __future__ import print_function
+ from cython cimport numeric
++from libc.stddef cimport size_t
+ from libcpp.vector cimport vector
+ from libcpp.utility cimport pair
+ from libcpp cimport bool
+@@ -30,7 +31,7 @@
+     cdef cppclass Periodic_cubical_complex_interface "Gudhi::Cubical_complex::Periodic_cubical_complex_interface":
+         Periodic_cubical_complex_interface(vector[unsigned] dimensions, vector[double] cells, vector[bool] periodic_dimensions, bool input_top_cells) nogil except +
+         Periodic_cubical_complex_interface(const char* perseus_file) nogil except +
+-        int num_simplices() nogil
++        size_t num_simplices() nogil
+         int dimension() nogil
+         vector[unsigned] shape() nogil
+         vector[bool] periodicities() nogil
